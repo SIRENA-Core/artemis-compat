@@ -23,6 +23,31 @@ Lua and the core are position independent; platform libraries propagate to the
 final consumer. `tests/embedded_consumer` demonstrates a shared-library consumer
 and rejects accidentally enabled upstream hosts.
 
+## NextScene / OpenHarmony consumer
+
+NextScene pins this repository as a Git submodule and links `artemis::core` into
+`libengine_api.so`. The Flutter OHOS host loads that library and packages it in the HAP;
+artemis-compat does not produce the HAP itself.
+
+```sh
+git clone https://github.com/howtomakeaname/NextScene.git
+cd NextScene
+git submodule update --init --recursive
+./build/build_ohos.sh release
+```
+
+See the NextScene documentation for DevEco Studio, API 20 SDK, Flutter OHOS, signing and
+installation. For joint engine/host development, point the NextScene configure at a separate
+artemis-compat checkout:
+
+```sh
+cmake -S . -B build/ohos/dev <existing toolchain options> \
+  -DNEXTSCENE_ARTEMIS_SOURCE_DIR=/absolute/path/to/artemis-compat
+```
+
+Pin a published engine commit for downstream releases. Do not publish a submodule pointer
+that exists only on a development machine.
+
 ## Android host contract
 
 ### Original Android template shell

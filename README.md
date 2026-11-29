@@ -1,37 +1,29 @@
 # artemis-compat
 
-**自研 Artemis Engine 兼容运行时，为 Tyranor-Next（Android）与 NextScene（HarmonyOS）提供同一套可构建、可嵌入的引擎核心。**
+**自研 Artemis Engine 兼容运行时，支持 Android、HarmonyOS 与桌面宿主，提供可独立构建的 `libartemis.so` 和可嵌入的 `artemis::core`。**
 
-项目使用 C++17 与 CMake。Android 目标产出保留 JNI／`ANativeActivity` 接口的
-`libartemis.so`；HarmonyOS 目标以 `artemis::core` 接入 NextScene，最终链接进
-`libengine_api.so`。同时提供 macOS 原生宿主与 `artc` CLI，便于开发和回归验证。
+项目使用 C++17 与 CMake，覆盖资源包、脚本、图层、渲染、音频和存档等运行时能力，
+目前已应用于 [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next) 与
+[NextScene](https://github.com/howtomakeaname/NextScene)，也可接入其他宿主和游戏运行环境。
 
-[快速开始](#快速开始) · [构建与接入](#构建与接入) · [架构](#架构) · [核心能力](#核心能力) · [验证](#验证与兼容状态) · [文档](#文档)
+[快速开始](#快速开始) ｜ [构建与接入](#构建与嵌入) ｜ [架构](#架构) ｜ [核心能力](#核心能力) ｜ [验证](#验证与兼容状态) ｜ [文档](#文档)
 
----
+> **欢迎 Star 与共建**：无论是一次新游戏验证、一份兼容性报告，还是通用修复、新宿主接入和测试用例，
+> 都能帮助项目继续前进。已实测游戏清单只是验证记录，不是支持白名单。
 
-artemis-compat 将引擎语义与宿主 UI 解耦：资源包、脚本、图层、渲染、音频和存档由同一核心维护；
-窗口、帧循环、平台呈现和应用交互由下游宿主负责，避免不同消费者各自维护一套引擎分叉。
+artemis-compat 按文件格式、接口、标签语义和输入／输出行为定义兼容范围；不复制或改写未经许可的
+第三方实现，不含闭源中间件，不分发游戏资产、官方二进制或按标题的密钥。
 
-> **兼容与合规边界**：按文件格式、接口、标签语义和输入／输出行为定义兼容范围；
-> 不复制或改写未经许可的第三方实现，不含闭源中间件，不分发游戏资产、官方二进制
-> 或按标题的密钥。第三方代码按其许可证保留来源和署名。
+## 接入方式
 
-## 下游与产物
+| 方式 | 本仓库提供 | 适用场景 |
+| --- | --- | --- |
+| Android 共享库 | 保留 JNI／`ANativeActivity` 接口的 `libartemis.so` | Tyranor-Next、原始 Android 模板壳及其他 Android 宿主 |
+| CMake 嵌入 | `artemis::core`、可选择的图形与音频后端 | NextScene、HarmonyOS 宿主及其他自有运行时 |
+| 桌面开发工具 | `artc`；macOS 另提供 `artemis-mac` | 封包检查、脚本驱动、合成回归和真实 GL 调试 |
 
-| 消费者 | 平台 | 本仓库提供 | 下游集成结果 |
-| --- | --- | --- | --- |
-| [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next) | Android arm64 | `libartemis.so` | 插件打包为 `libartemis-clean.so`，通过 JNI、`ANativeActivity` 与音频桥加载 |
-| [NextScene](https://github.com/howtomakeaname/NextScene) | HarmonyOS / OpenHarmony arm64 | `artemis::core`、GLES 与 OHAudio 后端 | 链接进 `libengine_api.so`，由 Flutter OHOS 宿主加载并打包进 HAP |
-| 开发与回归工具 | macOS / Linux | `artc`、可嵌入静态核心；macOS 另提供 `artemis-mac` | 用于封包检查、脚本驱动、合成测试和真实 GL 调试 |
-
-Android 的插件重命名属于 Tyranor-Next，上游产物始终保持 `libartemis.so`。HarmonyOS 的
-`libengine_api.so` 与 HAP 由 NextScene 构建系统生成，本仓库不单独产出 HAP。
-
-上述两个项目是主要消费者，但不是接入限制。其他 Android、HarmonyOS 或桌面宿主也可通过
-公开 JNI 或 CMake 接口集成；[已实测游戏清单](docs/verification.md)只是验证记录，不是支持白名单。
-新游戏的实际兼容性取决于其使用的脚本标签、资源格式、E-mote 能力和宿主环境，欢迎按具体
-标题与版本验证并反馈结果。
+引擎不依赖 Flutter 或特定下游产品。下游负责窗口、帧循环、平台呈现和应用交互，
+本仓库负责可复用的引擎语义与平台后端。
 
 ## 快速开始
 
@@ -48,9 +40,9 @@ ctest --test-dir build-test --output-on-failure
 
 回归测试使用合成夹具，不需要也不会下载商业游戏资源。
 
-## 构建与接入
+## 构建与嵌入
 
-### Tyranor-Next（Android）
+### Android 共享库
 
 准备 Android NDK，然后构建 `arm64-v8a` 共享库：
 
@@ -66,32 +58,10 @@ cmake --build build-android -j8
 # 产物：build-android/libartemis.so
 ```
 
-发布前还应运行 `tools/check_android_exports.py`，并分别验证原始 Android 壳与
-Tyranor-Next 的实际 Activity／插件加载路径。完整命令和宿主合同见[嵌入指南](docs/embedding.md)。
+发布前还应运行 `tools/check_android_exports.py`，并通过实际 Android 宿主验证 JNI、
+NativeActivity、音频和生命周期行为。完整命令见[嵌入指南](docs/embedding.md)。
 
-### NextScene（HarmonyOS / OpenHarmony）
-
-NextScene 通过固定 Git submodule 接入本仓库，并由 OHOS NDK 将核心链接进
-`libengine_api.so`：
-
-```bash
-git clone https://github.com/howtomakeaname/NextScene.git
-cd NextScene
-git submodule update --init --recursive
-./build/build_ohos.sh release
-```
-
-DevEco Studio、API 20 SDK、Flutter OHOS、签名和安装步骤以 NextScene 文档为准。
-联合开发时，可在 NextScene 的 CMake 配置中显式指定本仓库检出位置：
-
-```bash
-cmake -S . -B build/ohos/dev <existing toolchain options> \
-  -DNEXTSCENE_ARTEMIS_SOURCE_DIR=/absolute/path/to/artemis-compat
-```
-
-下游应固定已发布的引擎提交，不应依赖只存在于开发机的分支或 submodule 指针。
-
-### 其他 CMake 宿主
+### CMake 嵌入
 
 ```cmake
 add_subdirectory(third_party/artemis-compat)
@@ -101,6 +71,9 @@ target_link_libraries(my_runtime PRIVATE artemis::core)
 作为子工程接入时，CLI、Android JNI 和 Cocoa 宿主默认关闭。宿主拥有窗口、GL context、
 帧循环、输入与 UI；`EngineContext` 拥有资源包、配置、音频、脚本和渲染对象图。
 
+NextScene 在 HarmonyOS 上通过该接口将核心链接进 `libengine_api.so`，其 OHOS 构建与
+联合开发配置见[嵌入指南](docs/embedding.md)。其他宿主也可使用同一接入方式，不需要引入下游产品依赖。
+
 ## 架构
 
 ```text
@@ -109,16 +82,14 @@ target_link_libraries(my_runtime PRIVATE artemis::core)
                     │                         │
           Android JNI + NativeActivity        │ CMake 嵌入
                     │                         │
-             libartemis.so                    │        NextScene 嵌入层
-                    │                         │       GLES + OHAudio
-              Tyranor-Next                    │            │
-                                              └──→ libengine_api.so → Flutter OHOS / HAP
+             libartemis.so               宿主原生库
+                    │                         │
+              Android 宿主              HarmonyOS / 其他宿主
 
 独立开发工具：artc（CLI）与 artemis-mac（Cocoa + OpenGL）
 ```
 
-这种分层保持 Android 既有 JNI 签名和 NativeActivity 入口不变，同时允许 NextScene
-复用同一引擎核心，不引入 Flutter 或下游产品依赖。
+同一核心服务不同宿主，同时保持 Android 既有 JNI 签名和 NativeActivity 入口不变。
 
 ## 核心能力
 
@@ -134,6 +105,16 @@ target_link_libraries(my_runtime PRIVATE artemis::core)
 
 详细实现范围和未实现项见[能力范围与已知限制](docs/compatibility.md)，E-mote 的逐项
 证据见[能力说明](docs/emote-capability-evidence.md)。
+
+## 渲染管线
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/rendering-pipeline-dark.svg">
+  <img alt="Artemis 渲染管线：资源与脚本形成图层内容，经图层树和 GLES2 合成器写入场景 FBO，最终由不同平台宿主呈现" src="docs/assets/rendering-pipeline.svg">
+</picture>
+
+渲染核心将文本、图像、E-mote 与视频组织为图层内容，经变换、排序、蒙版和过渡后写入场景 FBO；
+宿主只负责提供合适的 GL 环境与最终呈现。场景 FBO 同时服务于过渡、快照和需要的读回路径。
 
 ## 开发工具
 
@@ -170,7 +151,20 @@ artc drive   <pack> --frames N --tap x,y@f  # 帧循环驱动与触摸注入
 4. **官方行为对照**：只有状态与条件一致时才作等价结论，不以静态分析代替运行验证。
 
 样本结果见[验证记录](docs/verification.md)。Android、HarmonyOS、iOS 与桌面宿主的结果分别报告，
-不以一个平台的成功推断另一个平台通过。
+不以一个平台的成功推断另一个平台通过。新游戏的实际兼容性取决于其脚本标签、资源格式、
+E-mote 能力和宿主环境，欢迎按具体标题与版本验证并反馈。
+
+## 参与共建
+
+欢迎提交 Issue、Pull Request、兼容性报告和测试用例。可以参与的方向包括：
+
+- 修复通用引擎行为，并补充可复现的回归测试。
+- 接入新的宿主或平台后端，保持现有接口和默认行为稳定。
+- 验证新游戏，记录版本、宿主、操作路径和实际结果。
+- 完善文档、开发工具和问题复现方式。
+
+修改前请阅读[开发规范](AGENT.md)。通用修复先在上游完成，再由下游固定发布后的提交；
+不要把针对单一游戏或单一宿主的临时绕过直接下沉为通用行为。
 
 ## 文档
 
@@ -179,15 +173,6 @@ artc drive   <pack> --frames N --tap x,y@f  # 帧循环驱动与触摸注入
 - [验证记录](docs/verification.md)：样本实测结果与验证口径。
 - [E-mote 能力证据](docs/emote-capability-evidence.md)：支持项、未知项和证据等级。
 - [开发规范](AGENT.md)：模块分层、行为保持、测试和提交要求。
-
-## Star 与共建
-
-如果这个项目对你有帮助，欢迎 **Star** 关注后续进展，也欢迎通过 Issue、Pull Request、
-兼容性报告和测试用例参与共建。无论是通用引擎修复、新宿主接入，还是新游戏的兼容性验证，
-都对项目有价值。
-
-修改前请阅读[开发规范](AGENT.md)。通用引擎修复应在上游完成并附带相应回归测试，再由下游
-固定发布后的提交；不要把针对单一游戏或单一宿主的临时绕过直接下沉为通用行为。
 
 ## 许可
 
