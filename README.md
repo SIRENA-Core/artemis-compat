@@ -110,11 +110,13 @@ NextScene 在 HarmonyOS 上通过该接口将核心链接进 `libengine_api.so`�
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/rendering-pipeline-dark.svg">
-  <img alt="Artemis 渲染管线：资源与脚本形成图层内容，经图层树和 GLES2 合成器写入场景 FBO，最终由不同平台宿主呈现" src="docs/assets/rendering-pipeline.svg">
+  <img alt="artemis-compat 渲染架构：宿主帧循环更新图层状态，经绘制列表、LayerShaders 和 Stage Mask 写入 Scene FBO，再输出到当前 GL Target；Scene FBO 同时连接场景过渡与 SnapshotImage 读回" src="docs/assets/rendering-pipeline.svg">
 </picture>
 
-渲染核心将文本、图像、E-mote 与视频组织为图层内容，经变换、排序、蒙版和过渡后写入场景 FBO；
-宿主只负责提供合适的 GL 环境与最终呈现。场景 FBO 同时服务于过渡、快照和需要的读回路径。
+宿主帧循环驱动 `RunEnterFrame` 与 `Compositor::Update`，脚本、视频和 E-mote 更新图层状态。
+合成器完成排序、父子变换和图层绘制，按需经过 Stage Mask 与 `LayerShaders` 的中间表面，再写入
+`Scene FBO`。保留场景全屏绘制到当前 GL target，由宿主完成呈现；同一场景还用于上一帧捕获、
+规则过渡和 `glReadPixels` 快照读回。
 
 ## 开发工具
 
