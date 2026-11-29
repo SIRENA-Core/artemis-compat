@@ -25,7 +25,27 @@ and rejects accidentally enabled upstream hosts.
 
 ## Android host contract
 
-The Android consumer includes [Tyranor-Next at `2773d8d`](https://github.com/Weiss-UltimateSavior/Tyranor-Next/tree/2773d8de72a9196b4360adf2bde0aa7b512ed345),
+### Original Android template shell
+
+Place `build-android/libartemis.so` in the template application's
+`app/src/main/jniLibs/arm64-v8a/`, then call:
+
+```java
+com.ies_net.artemis.debug.DebugBridge.nativeInstall(
+    getExternalFilesDir(null).getPath(),  // Data directory containing the pf8 pack
+    null);                                // Key hex; null derives the key automatically
+```
+
+`nativeInstall` is an additional native bootstrap entry point. The host must provide
+the `com.ies_net.artemis.debug.DebugBridge` Java class declaring this native method.
+For native `[dialog]` input, also copy this repository's
+`src/jni/java/com/ies_net/artemis/debug/NativeInput.java` into the app module next to
+`DebugBridge`. Without it, dialogs are treated as cancelled and the game can continue
+with its default name.
+
+### Tyranor-Next
+
+The Android consumer includes [Tyranor-Next at `2773d8d`](https://github.com/SIRENA-Core/Tyranor-Next/tree/2773d8de72a9196b4360adf2bde0aa7b512ed345),
 whose `com.ies_net.artemis.ArtemisActivity` is Kotlin source. Its
 `ArtemisActivityClean` selects the clean-room engine in a separate process:
 
