@@ -110,13 +110,16 @@ NextScene 在 HarmonyOS 上通过该接口将核心链接进 `libengine_api.so`�
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/rendering-pipeline-dark.svg">
-  <img alt="artemis-compat 渲染架构：宿主帧循环更新图层状态，经绘制列表、LayerShaders 和 Stage Mask 写入 Scene FBO，再输出到当前 GL Target；Scene FBO 同时连接场景过渡与 SnapshotImage 读回" src="docs/assets/rendering-pipeline.svg">
+  <img alt="artemis-compat 渲染架构：虚线表示宿主帧调用时序，实线表示图层、纹理与 FBO 数据流；Stage Mask 在 RunEnterFrame 阶段生成，Scene FBO 分别连接旧帧捕获、快照读回和宿主呈现" src="docs/assets/rendering-pipeline.svg">
 </picture>
 
-宿主帧循环驱动 `RunEnterFrame` 与 `Compositor::Update`，脚本、视频和 E-mote 更新图层状态。
-合成器完成排序、父子变换和图层绘制，按需经过 Stage Mask 与 `LayerShaders` 的中间表面，再写入
-`Scene FBO`。保留场景全屏绘制到当前 GL target，由宿主完成呈现；同一场景还用于上一帧捕获、
-规则过渡和 `glReadPixels` 快照读回。
+宿主依次执行输入分发、`LuaEngine::RunEnterFrame`、ASB／队列标签、`Compositor::Update`、
+重绘门控与 `Compositor::Draw`。E-mote 在帧更新阶段提前生成 Stage Mask；正式绘制时，
+`draw_range` 递归处理图层和效果组，`LayerShaders` 将中间表面合成回父目标。
+
+Scene FBO 保留当前场景：`BeginTransition` 将其捕获为 `last_frame_tex_`，过渡 overlay 再绘回
+Scene FBO；`Snapshot` 读回 RGBA，由调用方编码 PNG；最终恢复宿主 GL target，全屏绘制
+`scene_tex` 并执行 Present。
 
 ## 开发工具
 
