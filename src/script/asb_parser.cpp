@@ -841,7 +841,8 @@ bool ParseIetScript(const std::string &text, AsbScript *out) {
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
 
         if (in_lua) {
-            if (line == "[/lua]") {
+            const size_t lua_close_i = line.find_first_not_of(" \t");
+            if (lua_close_i != std::string::npos && line.compare(lua_close_i, std::string::npos, "[/lua]") == 0) {
                 AsbLine l;
                 l.command = "\x02LUA";
                 l.attrs.emplace_back("code", lua_code);
