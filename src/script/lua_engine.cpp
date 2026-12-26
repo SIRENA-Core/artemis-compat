@@ -2564,7 +2564,8 @@ int LuaEngine::FilterTag(const std::string &tag,
         lua_pushlstring(L_, tag.data(), tag.size());
         lua_newtable(L_);
         for (const auto &kv : attrs) {
-            lua_pushlstring(L_, kv.second.data(), kv.second.size());
+            const std::string rv = ResolveValue(kv.second);
+            lua_pushlstring(L_, rv.data(), rv.size());
             lua_setfield(L_, -2, kv.first.c_str());
         }
         nargs = 3;
@@ -2574,7 +2575,8 @@ int LuaEngine::FilterTag(const std::string &tag,
         lua_getglobal(L_, kBridgeTable);
         lua_newtable(L_);
         for (const auto &kv : attrs) {
-            lua_pushlstring(L_, kv.second.data(), kv.second.size());
+            const std::string rv = ResolveValue(kv.second);
+            lua_pushlstring(L_, rv.data(), rv.size());
             lua_setfield(L_, -2, kv.first.c_str());
         }
         lua_remove(L_, -4); // drop the filter table below fn/bridge/attrs

@@ -284,3 +284,7 @@ if(_artc_graphics STREQUAL "HEADLESS")
     target_link_libraries(session_pause_regressions PRIVATE artemis::core)
     add_test(NAME session_pause_regressions COMMAND session_pause_regressions)
 endif()
+
+add_executable(lua_tag_filter_attrs_regressions lua_tag_filter_attrs_regressions.cpp)
+target_link_libraries(lua_tag_filter_attrs_regressions PRIVATE artemis::core)
+add_test(NAME lua_tag_filter_attrs_regressions COMMAND lua_tag_filter_attrs_regressions)
