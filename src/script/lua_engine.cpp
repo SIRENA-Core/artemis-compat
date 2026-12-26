@@ -2297,7 +2297,9 @@ int LuaEngine::l_random(lua_State *L) {
     // integer. Returning a [0,1) float made `%` yield a fractional index, so
     // `t[ch]` in sysvo.lua was nil and START on the title screen aborted with
     // "attempt to index field '?'".
-    lua_pushinteger(L, static_cast<lua_Integer>(rand()));
+    // adv/system.lua's rand(no) expects 0..65535 (it shifts by /32768../256); a full
+    // 32-bit glibc rand() caused unbounded recursion r>no -> stack overflow.
+    lua_pushinteger(L, static_cast<lua_Integer>(rand() & 0xFFFF));
     return 1;
 }
 

@@ -284,3 +284,7 @@ if(_artc_graphics STREQUAL "HEADLESS")
     target_link_libraries(session_pause_regressions PRIVATE artemis::core)
     add_test(NAME session_pause_regressions COMMAND session_pause_regressions)
 endif()
+
+add_executable(lua_random_range_regressions lua_random_range_regressions.cpp)
+target_link_libraries(lua_random_range_regressions PRIVATE artemis::core)
+add_test(NAME lua_random_range_regressions COMMAND lua_random_range_regressions)
