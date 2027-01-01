@@ -56,9 +56,13 @@ bool PackManager::OpenChain(const std::string &base_path,
 }
 
 bool PackManager::Read(const std::string &name, std::vector<uint8_t> &out) const {
-    // later-pack-wins: walk the chain backwards
+    // later-pack-wins: walk the chain backwards; once the highest-priority
+    // volume owns the entry, fail cleanly instead of returning stale bytes.
     for (auto it = packs_.rbegin(); it != packs_.rend(); ++it) {
-        if ((*it)->Read(name, out)) return true;
+        Pf8Entry e;
+        if ((*it)->Find(name, e)) {
+            return (*it)->Read(e, out);
+        }
     }
     // Games commonly distribute movies beside the PFS rather than inside it.
     const auto path=LoosePath(base_path_,name);

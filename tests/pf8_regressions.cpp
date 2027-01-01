@@ -230,6 +230,117 @@ void TestDescriptorProvider() {
 #endif
 }
 
+void TestMountDifferentialAndEdgeCases() {
+    const auto dir = std::filesystem::temp_directory_path() / "artc_pf8_diff_suite";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir);
+
+    auto write_in = [&](const std::string &name, const std::vector<uint8_t> &bytes) -> std::string {
+        const auto p = dir / name;
+        std::ofstream out(p, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        return p.string();
+    };
+
+    const std::string utf8_name = "脚本/共通.txt";
+    std::string cp932_name;
+    Check(artc::Utf8ToShiftJis(utf8_name, cp932_name), "encode cp932 for mixed-encoding chain");
+
+    const auto base = write_in("root.pfs", BuildPack('8', {
+        {"shared.txt", {'B', 'A', 'S', 'E'}},
+        {"only_base.txt", {'O', '0'}},
+        {cp932_name, {'S', 'J', 'I', 'S'}},
+        {"sidecar_over.txt", {'P', 'A', 'C', 'K'}},
+    }));
+    // .000 overrides shared.txt with pf6 clear text
+    write_in("root.pfs.000", BuildPack('6', {
+        {"shared.txt", {'P', '0', '0', '0', '!'}},
+        {"utf8_only.txt", {'U', '8'}},
+    }));
+    // .040 overrides shared.txt and utf8_only.txt across a sparse gap
+    write_in("root.pfs.040", BuildPack('8', {
+        {"shared.txt", {'P', '0', '4', '0', 'X', 'Y'}},
+        {"utf8_only.txt", {'U', '4', '0'}},
+        {"truncated.txt", {'T', '0', '1', '2', '3', '4', '5'}},
+    }));
+    // Sibling unrelated game pack in same directory — must NOT be mounted
+    const auto other = write_in("other.pfs", BuildPack('8', {
+        {"other_only.txt", {'N', 'O', 'P', 'E'}},
+        {"shared.txt", {'O', 'T', 'H', 'R'}},
+    }));
+    // macOS AppleDouble sidecar file matching .001 — must be ignored cleanly
+    write_in("._root.pfs.001", {'\x00', '\x05', '\x16', '\x07', 'j', 'u', 'n', 'k'});
+    // Loose sidecar files beside the pack
+    write_in("loose_only.txt", {'L', 'O', 'O', 'S', 'E'});
+    write_in("sidecar_over.txt", {'D', 'I', 'S', 'K'});
+
+    // Open two independent PackManager instances simultaneously
+    artc::PackManager pm_main;
+    artc::PackManager pm_other;
+    Check(pm_main.OpenChain(base, {}), "open main chain (.pfs + .000 + .040)");
+    Check(pm_other.OpenChain(other, {}), "open sibling game chain simultaneously");
+    Check(pm_main.Packs().size() == 3, "main chain loads exactly 3 volumes (ignores other.pfs and ._*)");
+    Check(pm_other.Packs().size() == 1, "sibling chain loads only other.pfs");
+    Check(!pm_main.Exists("other_only.txt"), "main chain does not see sibling pack");
+    Check(pm_other.Exists("other_only.txt"), "sibling chain sees its own entry");
+
+    // Cross-check Read, Exists, and winning volume Pf8Reader::ReadRange byte-for-byte
+    std::vector<uint8_t> got;
+    Check(pm_main.Exists("shared.txt") && pm_main.Read("shared.txt", got), "read overridden shared.txt");
+    Check(got == std::vector<uint8_t>({'P', '0', '4', '0', 'X', 'Y'}), "volume .040 wins over .000 and base");
+    artc::Pf8Entry win_e;
+    Check(pm_main.Packs().back()->Find("shared.txt", win_e), "winning volume exposes shared.txt");
+    std::vector<uint8_t> slice;
+    Check(pm_main.Packs().back()->ReadRange(win_e, 1, 4, slice) &&
+              slice == std::vector<uint8_t>(got.begin() + 1, got.begin() + 5),
+          "ReadRange on winning volume matches PackManager::Read slice");
+
+    // Mixed encoding lookup across chain
+    Check(pm_main.Exists(utf8_name) && pm_main.Read(utf8_name, got) &&
+              got == std::vector<uint8_t>({'S', 'J', 'I', 'S'}),
+          "mixed-encoding cp932 lookup via utf8 query");
+    Check(pm_main.Read("utf8_only.txt", got) && got == std::vector<uint8_t>({'U', '4', '0'}),
+          "later volume overrides utf8_only.txt");
+
+    // Loose sidecar: fallback when absent, overridden when packed
+    Check(pm_main.Exists("loose_only.txt") && pm_main.Read("loose_only.txt", got) &&
+              got == std::vector<uint8_t>({'L', 'O', 'O', 'S', 'E'}),
+          "loose sidecar reads when absent from packs");
+    Check(pm_main.Read("sidecar_over.txt", got) &&
+              got == std::vector<uint8_t>({'P', 'A', 'C', 'K'}),
+          "packed entry overrides loose sidecar");
+
+    // High-priority entry EXISTS but Read fails (truncated payload in .040):
+    // MUST return false instead of silently falling back to stale base content!
+    {
+        auto base_stale = BuildPack('8', {{"broken.txt", {'S', 'T', 'A', 'L', 'E'}}});
+        auto patch_trunc = BuildPack('8', {{"broken.txt", {'N', 'E', 'W', '0', '1', '2', '3', '4', '5', '6'}}});
+        // Truncate the last 5 bytes of the patch volume payload while keeping its header valid.
+        patch_trunc.resize(patch_trunc.size() - 5);
+        const auto sdir = dir / "stale_test";
+        std::filesystem::create_directories(sdir);
+        const auto sbase = sdir / "root.pfs";
+        const auto spatch = sdir / "root.pfs.040";
+        {
+            std::ofstream f(sbase, std::ios::binary);
+            f.write(reinterpret_cast<const char *>(base_stale.data()), static_cast<std::streamsize>(base_stale.size()));
+        }
+        {
+            std::ofstream f(spatch, std::ios::binary);
+            f.write(reinterpret_cast<const char *>(patch_trunc.data()), static_cast<std::streamsize>(patch_trunc.size()));
+        }
+        artc::PackManager spm;
+        Check(spm.OpenChain(sbase.string(), {}), "open stale-fallback test chain");
+        Check(spm.Exists("broken.txt"), "truncated high-priority entry still reports Exists");
+        std::vector<uint8_t> broken_out;
+        Check(!spm.Read("broken.txt", broken_out),
+              "PackManager::Read must NOT fall back to stale base when winning volume read fails");
+    }
+
+    std::filesystem::remove_all(dir, ec);
+}
+
 } // namespace
 
 int main() {
@@ -239,6 +350,7 @@ int main() {
     TestDecodeToUtf8();
     TestPackChainGap();
     TestDescriptorProvider();
+    TestMountDifferentialAndEdgeCases();
     if (g_failures == 0) std::cout << "pf8_regressions: ok\n";
     return g_failures == 0 ? 0 : 1;
 }
