@@ -251,6 +251,18 @@ if(ARTC_TEST_CGL)
     target_compile_definitions(emote_preview PRIVATE
         ARTC_HAS_GLES=1 ARTC_USE_DESKTOP_GL=1 ARTC_TEST_CGL=1)
     target_link_libraries(emote_preview PRIVATE artemis_deps "-framework OpenGL")
+    if(_artc_audio STREQUAL "APPLE")
+        # Both CGL targets recompile ARTC_CORE_SOURCES, which contains
+        # audio_apple.mm when the Apple backend is selected. They do not link
+        # artemis_platform, so carry the AudioUnit frameworks explicitly (the
+        # same fix as the artemis-mac host in the top-level CMakeLists).
+        target_link_libraries(compositor_regressions PRIVATE
+            "-framework AVFoundation" "-framework CoreAudio"
+            "-framework AudioToolbox" "-framework Foundation")
+        target_link_libraries(emote_preview PRIVATE
+            "-framework AVFoundation" "-framework CoreAudio"
+            "-framework AudioToolbox" "-framework Foundation")
+    endif()
 endif()
 
 add_executable(emote_control_regressions emote_control_regressions.cpp)
