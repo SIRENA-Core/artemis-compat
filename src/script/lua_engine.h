@@ -521,6 +521,20 @@ private:
     std::map<std::string, std::string> font_main_;   // widest visible area
     std::map<std::string, std::string> font_name_;   // small visible area
     std::map<std::string, std::string> font_defaults_; // [fontdefault]
+    // One snapshot per open `font` scope. `[font]` restyles the current
+    // message layer; `[/font]` must restore the style that was in effect
+    // before it, not erase the layer's layout rect (read-text dimming wraps
+    // just the color in font/[/font] around a fully styled body layer).
+    // Unmatched base-font tags are normal in game scripts, so the stack is
+    // bounded; inline formatting nests only a few levels.
+    struct FontScope {
+        std::string layer;
+        bool had_layer_style = false;
+        std::map<std::string, std::string> layer_style;
+        std::map<std::string, std::string> main_style;
+        std::map<std::string, std::string> name_style;
+    };
+    std::vector<FontScope> font_scopes_;
     std::map<std::string, std::string> glyph_config_;  // [glyph] click-wait icon
     std::string glyph_message_layer_;  // message layer selected at [glyph] time
     void HomeGlyph();                  // [glyph homing=1] follow the text pen

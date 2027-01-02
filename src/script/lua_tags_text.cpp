@@ -62,8 +62,31 @@ bool LuaEngine::TagIndentRaw(lua_State *L) {
 
 bool LuaEngine::TagFont(const std::string &tag, TagAttrs &m) {
     if (!compositor_) return false;
-    // [fontdefault] supplies fallbacks for any attribute the tag omits.
+    // Snapshot the style this `font` tag is about to override. `/font` pops
+    // the snapshot instead of forgetting the layer's rect; base font tags
+    // (issued without a close) remain on the bounded stack.
+    FontScope scope;
+    scope.layer = msg_layer_;
+    const auto prior = font_of_.find(msg_layer_);
+    if (prior != font_of_.end()) {
+        scope.had_layer_style = true;
+        scope.layer_style = prior->second;
+    }
+    scope.main_style = font_main_;
+    scope.name_style = font_name_;
+    constexpr size_t kMaxFontScopes = 128;
+    if (font_scopes_.size() >= kMaxFontScopes)
+        font_scopes_.erase(font_scopes_.begin());
+    font_scopes_.push_back(std::move(scope));
+    // A partial font tag explicitly inherits the layer's existing style and
+    // the declared defaults, so both the per-layer map and the visible
+    // main/name slots keep geometry and size when the game wraps read text
+    // in `[font color=...]`. Precedence remains: declared defaults <
+    // existing layer style < this tag's attributes.
     std::map<std::string, std::string> merged = font_defaults_;
+    if (prior != font_of_.end()) {
+        for (const auto &kv : prior->second) merged[kv.first] = kv.second;
+    }
     for (const auto &kv : m) merged[kv.first] = kv.second;
     // Load the face once. The tag restyles the CURRENT chgmsg layer;
     // fonts with show=none belong to hidden/off-screen slots (e.g.
@@ -106,12 +129,29 @@ bool LuaEngine::TagFontInit(const std::string &tag, TagAttrs &m) {
     font_main_.clear();
     font_name_.clear();
     if (!msg_layer_.empty()) font_of_.erase(msg_layer_);
+    // fontinit resets the whole current font state; old scopes would restore
+    // stale geometry after later font tags. Per-layer rects of other layers
+    // in font_of_ still survive as before.
+    font_scopes_.clear();
     return true;
 }
 
 bool LuaEngine::TagFontClose(const std::string &tag, TagAttrs &m) {
     if (!compositor_) return false;
-    if (!msg_layer_.empty()) font_of_.erase(msg_layer_);
+    // Restore the state saved by the matching `font` tag. An unmatched close
+    // leaves the current style alone: erasing it would drop the layer's
+    // layout rect and send subsequent text back to (0,0)/default size.
+    if (font_scopes_.empty()) return true;
+    FontScope scope = std::move(font_scopes_.back());
+    font_scopes_.pop_back();
+    font_main_ = std::move(scope.main_style);
+    font_name_ = std::move(scope.name_style);
+    if (!scope.layer.empty()) {
+        if (scope.had_layer_style)
+            font_of_[scope.layer] = std::move(scope.layer_style);
+        else
+            font_of_.erase(scope.layer);
+    }
     return true;
 }
 

@@ -34,6 +34,22 @@ void Size(const artc::Compositor& c, const char* id, float expected, const char*
           std::abs(layer->glyphs[0].w-std::ceil(expected*0.6f))<=1 &&
           std::abs(layer->glyphs[0].h-std::ceil(expected*0.7f))<=1, why);
 }
+// Every submitted glyph must use the restored style: catch both a lost
+// layout size and an inline color that leaked past `[/font]`.
+void GlyphsUse(const artc::Compositor& c, const char* id, float expected_size,
+               uint32_t expected_color, const char* why) {
+    const auto* layer = Find(c, id);
+    bool ok = layer && !layer->glyphs.empty();
+    if (ok) {
+        for (const auto& glyph : layer->glyphs) {
+            ok = ok &&
+                 std::abs(glyph.w-std::ceil(expected_size*0.6f))<=1 &&
+                 std::abs(glyph.h-std::ceil(expected_size*0.7f))<=1 &&
+                 glyph.fill_color==expected_color;
+        }
+    }
+    Check(ok, why);
+}
 // rectangle.ttf has equal em and hhea heights. Derive an independent
 // runtime-only stb fixture to distinguish the two sizes without changing
 // the original outlines, OS/2 baseline, or shared regression asset.
@@ -399,6 +415,64 @@ int main() {
         const auto* after=Find(c,"after.eviction");
         Check(recovered && after && after->glyphs.size()==1,
               "unrelated text still renders after atlas eviction");
+        c.Shutdown();
+    }
+    // Read-text dimming in game scripts wraps only the color in an inline
+    // `font {color=...}` / `/font` pair around a fully styled body layer.
+    // Closing that scope must restore the enclosing rect/size/color; erasing
+    // the layer's style sends later pages to (0,0) with default 40/850.
+    {
+        artc::Compositor c; c.Init(256,192); c.SetPackManager(&packs);
+        Check(c.LoadFont(name), "load synthetic font for scoped style restore");
+        artc::LuaEngine script;
+        Check(script.Init(&packs,artc::Ini{},"android",256,192,&c),
+              "initialize scoped style script");
+        Check(script.DoString(R"LUA(
+            e:tag{'fontdefault',face='font.ttf',size=20,width=200}
+            e:tag{'chgmsg',id='body'}
+            e:tag{'font',size=30,width=300,left=40,top=50,color='808080'}
+            e:tag{'print',data='A'}
+            e:tag{'font',color='FF0000'}
+            e:tag{'print',data='AA'}
+            e:tag{'/font'}
+            e:tag{'print',data='AAA'}
+            e:tag{'var',name='t.m',system='get_message_tags',id='body',allfont='1'}
+            local token=e:var('t.m.0') or ''
+            assert(token:find('size,30',1,true), 'restored size missing: '..token)
+            assert(token:find('width,300',1,true), 'restored width missing: '..token)
+            assert(token:find('left,40',1,true), 'restored left missing: '..token)
+            assert(token:find('top,50',1,true), 'restored top missing: '..token)
+            assert(token:find('color,808080',1,true), 'restored color missing: '..token)
+        )LUA", "color-only inline font scope restore"), "execute read-color scope");
+        GlyphsUse(c,"body",30,0x808080,
+                  "/font restores the enclosing body size and color for subsequent text");
+        // Nested scopes restore their immediate parent, not the innermost
+        // previous color and not the default style.
+        Check(script.DoString(R"LUA(
+            e:tag{'font',size='35',color='0000FF'}
+            e:tag{'font',color='00FF00'}
+            e:tag{'print',data='A'}
+        )LUA", "nested font scopes"), "execute nested font scopes");
+        GlyphsUse(c,"body",35,0x00FF00,"nested inner color wins inside both scopes");
+        Check(script.DoString("e:tag{'/font'}; e:tag{'print',data='A'}",
+                              "close inner font scope"), "execute inner font close");
+        GlyphsUse(c,"body",35,0x0000FF,
+                  "closing the inner scope restores its parent size and color");
+        Check(script.DoString("e:tag{'/font'}; e:tag{'print',data='A'}",
+                              "close outer font scope"), "execute outer font close");
+        GlyphsUse(c,"body",30,0x808080,
+                  "closing the outer scope restores the base body style");
+        // fontinit discards open scopes; a stray close afterwards must not
+        // resurrect the old geometry or strip the declared defaults.
+        Check(script.DoString(R"LUA(
+            e:tag{'chgmsg',id='reset'}
+            e:tag{'font',size='30',width='300',left='40',top='50',color='808080'}
+            e:tag{'fontinit'}
+            e:tag{'/font'}
+            e:tag{'print',data='A'}
+        )LUA", "fontinit clears open scopes"), "execute fontinit and unmatched close");
+        GlyphsUse(c,"reset",20,0xFFFFFF,
+                  "fontinit plus unmatched /font falls back to declared defaults, not stale geometry");
         c.Shutdown();
     }
     std::filesystem::remove(path);
