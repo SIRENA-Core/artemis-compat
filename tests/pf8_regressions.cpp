@@ -145,6 +145,34 @@ void TestEncryptedCaseAndRange() {
     std::filesystem::remove(path);
 }
 
+void TestTruncatedRecordTable() {
+    // A table that stops in the middle of the declared records used to yield a
+    // partial index and Open()==true. It must fail instead.
+    const std::vector<FileSpec> files = {
+        {"a.txt", {'A'}}, {"b.txt", {'B'}}};
+    std::vector<uint8_t> bytes = BuildPack('8', files);
+    // First record = 4-byte name length + 5-byte name + 12 fixed bytes = 21.
+    // Keep file_count=2 but shrink index_size so only the first record fits.
+    const uint32_t first_record = 4 + static_cast<uint32_t>(files[0].name.size()) + 12;
+    const uint32_t short_index = 4 + first_record;
+    bytes[3] = short_index & 0xFF;
+    bytes[4] = (short_index >> 8) & 0xFF;
+    bytes[5] = (short_index >> 16) & 0xFF;
+    bytes[6] = (short_index >> 24) & 0xFF;
+    const std::string path = WriteTemp(bytes, "artc_truncated_table.pfs");
+    artc::Pf8Reader reader;
+    Check(!reader.Open(path), "truncated record table is rejected instead of exposing a partial index");
+    std::filesystem::remove(path);
+
+    // An impossible record count must fail before any reservation/OOM attempt.
+    std::vector<uint8_t> huge = BuildPack('8', files);
+    huge[7] = huge[8] = huge[9] = huge[10] = 0xFF;
+    const std::string huge_path = WriteTemp(huge, "artc_huge_count.pfs");
+    artc::Pf8Reader huge_reader;
+    Check(!huge_reader.Open(huge_path), "impossible record count is rejected");
+    std::filesystem::remove(huge_path);
+}
+
 void TestClearTextPf2() {
     std::vector<FileSpec> files = {
         {"movie/logo.mp4", {'M', 'O', 'V', 'I', 'E'}},
@@ -234,6 +262,7 @@ void TestDescriptorProvider() {
 
 int main() {
     TestEncryptedCaseAndRange();
+    TestTruncatedRecordTable();
     TestClearTextPf2();
     TestShiftJisLookup();
     TestDecodeToUtf8();
